@@ -1,41 +1,43 @@
 # Market Masters Multiplayer Pilot
 
-This is a deployable starting point for a classroom pilot with one shared team of up to five students and one faculty controller. It converts the standalone simulation into a shared room: students use individual accounts, decisions are stored centrally, and faculty submits and runs each round.
-
-The files are ready for review, but the application is **not connected to a Supabase account or deployed**. It needs a Supabase project and the setup below before anyone can sign in. Do not put a Supabase service-role key in the HTML.
+This static classroom pilot uses Supabase for sign-in, shared rooms, and game data. The project URL and public publishable key are configured once by the site owner in `config.js`; players do not enter them.
 
 ## Files
 
-- `index.html` — static browser app; suitable for Vercel static hosting.
+- `index.html` — static browser app for Vercel.
+- `config.js` — public Supabase URL and publishable key. Replace the placeholder before publishing.
 - `supabase/schema.sql` — database tables, row security, room functions, decision validation, and server-side round calculation.
 
-## Set up the database
+## Supabase setup
 
-1. Create a Supabase project for the pilot.
-2. Open the project's SQL Editor and run `supabase/schema.sql` once.
-3. In Supabase Authentication, enable email/password sign-in. For a controlled classroom, keep email confirmation on and have players confirm their accounts before the session.
-4. Copy the project URL and public publishable/anon key from the project's API settings. The browser needs these two values. It must never receive the service-role key.
-5. Confirm Realtime is enabled for the project. The SQL file adds the rooms, team decisions, and results tables to the `supabase_realtime` publication. If a table is already in that publication, remove its duplicate `alter publication ... add table` line before rerunning the script.
+The database schema has already been applied to the pilot project. The site owner should check that email/password sign-in and the app's Vercel URL are configured in Supabase Authentication. Keep email confirmation enabled if desired for the classroom.
 
-## Deploy the static site
+The URL is `https://shqnrwpnndrkunzanlwb.supabase.co`. In `config.js`, replace `PASTE_YOUR_SB_PUBLISHABLE_KEY_HERE` with the project's `sb_publishable_...` key. This key is intended for browser use and relies on the database's row-level security. Never put a secret or service-role key in this file.
 
-1. Put `index.html` in a Git repository (it can be at the repository root).
-2. Import that repository into Vercel as a static site. No build command is needed; set the output directory to the folder containing `index.html` if Vercel does not detect it automatically.
-3. Open the Vercel URL, enter the Supabase project URL and public key, then connect. These values are saved only in that browser.
-4. Create an account for the faculty member. The faculty member signs in and creates a room; the app displays a 12-character room code.
-5. Each student creates an individual account, signs in, and joins with the room code. The room accepts up to five student accounts.
-6. Students edit and save the shared decision draft. Faculty submits it to lock the round, selects the market event, and runs the round. All room members can see saved decisions and published results.
+## Update the existing Vercel deployment
+
+The deployed GitHub repository is `shreyasnairv/market-masters-pilot`, and the app files are in its inner `market-masters-pilot` folder, which is the Vercel project root.
+
+1. Open that folder in the GitHub repository.
+2. Choose **Add file → Upload files** and upload the updated `index.html` and new `config.js` from this package. Keep the existing `supabase` folder and `README.md` in place.
+3. Commit the changes to `main`. Vercel should automatically create a new deployment from that commit.
+4. Open the existing Vercel link after the deployment finishes. It should go directly to sign-in or the room lobby; nobody should see Supabase URL/key fields.
+
+## Player flow and roles
+
+1. Each person opens the same Vercel link and signs in or creates an account.
+2. The faculty member chooses **Create a room (faculty)**. The database assigns faculty permissions to the account that creates that room and shows a 12-character join code.
+3. Students choose **Join a room (student)** and enter that code. Joining an existing room gives them student permissions; selecting the faculty label cannot grant faculty privileges.
+4. Students edit and save the shared decision draft. The room's faculty member submits it, selects the market event, and runs each round.
+
+The pilot supports one shared team of up to five students and one faculty controller per room. A user can create their own room and act as its faculty controller, but must join another room with its code to participate there as a student.
 
 ## What the pilot enforces
 
 - Authenticated room membership is required to read room data.
 - The database checks that budgets total exactly ₹50 lakh and validates allowed decisions.
-- Only faculty can change the event, submit and lock a decision, or run a round.
+- Only the room's faculty member can change the event, submit and lock a decision, or run a round.
 - Round calculations run in a database function; a room-and-round primary key prevents a second result from being stored for the same round.
 - Each room has one shared team and one result per round. This pilot does not compare multiple competing teams in the same room.
-
-## Review before a live class
-
-Use separate faculty and student accounts on separate devices. Check that a saved edit appears on other devices, a student cannot lock or run a round, a budget other than ₹50 lakh is rejected, the room stops admitting students after five join, rounds advance once, and everyone sees the same result after refresh. Also confirm that authentication email delivery and Realtime work in the chosen Supabase project.
 
 The scoring calculation is an illustrative classroom model adapted from the supplied HTML. Because this pilot has one team per room, its market share is 100% by design; to compare teams, the data model and calculation need to be extended to support multiple teams competing inside one room. Treat scores as teaching prompts, not forecasts of real consumer behavior.

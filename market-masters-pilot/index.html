@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#14233b">
   <title>Market Masters · Multiplayer Pilot</title>
+  <script src="./config.js"></script>
   <style>
     :root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:#1c2738;background:#f4f6fa;font-synthesis:none}*{box-sizing:border-box}body{margin:0}header{background:#14233b;color:#fff;padding:22px max(20px,calc((100% - 1080px)/2))}header h1{margin:0;font-size:25px}header p{margin:5px 0 0;color:#d5e1f5}main{max-width:1080px;margin:24px auto;padding:0 16px 48px}.card{background:white;border:1px solid #e1e6ef;border-radius:14px;padding:20px;margin-bottom:16px;box-shadow:0 3px 12px #15233b08}.row{display:flex;gap:12px;align-items:end;flex-wrap:wrap}.row>*{flex:1;min-width:170px}label{font-size:13px;font-weight:700;display:block;margin:10px 0 5px}input,select{font:inherit;width:100%;padding:10px;border:1px solid #cbd4e2;border-radius:8px}button{font:inherit;font-weight:700;border:0;border-radius:8px;background:#2f6fed;color:#fff;padding:10px 14px;cursor:pointer}button.secondary{background:#edf1f7;color:#26364b}button.danger{background:#a42d2d}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.hidden{display:none!important}.muted{color:#667085;font-size:13px}.notice{background:#fff8e8;border:1px solid #f2dfa9;padding:12px;border-radius:8px}.success{color:#13784f}.error{color:#a42d2d}.pill{display:inline-block;background:#eef4ff;color:#2855a4;padding:4px 9px;border-radius:20px;font-weight:700;font-size:12px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.metric{background:#f8faff;border:1px solid #e6ecf6;padding:12px;border-radius:9px}.metric b{display:block;font-size:19px}.tablewrap{overflow:auto}table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;padding:9px;border-bottom:1px solid #e5e9f0}th{font-size:11px;color:#667085;text-transform:uppercase}.budget{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 12px}.status{margin-top:10px;min-height:22px}footer{text-align:center;color:#667085;font-size:12px;margin-top:20px}@media(max-width:650px){.grid{grid-template-columns:1fr}.budget{grid-template-columns:repeat(2,minmax(0,1fr))}header h1{font-size:21px}}
   </style>
@@ -13,11 +14,9 @@
 <body>
 <header><h1>Market Masters</h1><p>Multiplayer classroom pilot · one shared team · four rounds</p></header>
 <main>
-  <section id="setup" class="card">
-    <h2>Connect to your class</h2>
-    <p class="muted">Create an account with your email. Faculty creates a room; students join with the room code.</p>
-    <div class="row"><div><label for="url">Supabase project URL</label><input id="url" placeholder="https://your-project.supabase.co"></div><div><label for="key">Supabase publishable / anon key</label><input id="key" placeholder="Public browser key"></div><div class="actions"><button id="connect">Connect</button></div></div>
-    <p class="muted">These are public client settings, not a database password. The app remembers them in this browser.</p>
+  <section id="setup" class="card hidden">
+    <h2>App setup is incomplete</h2>
+    <p class="muted">The site owner needs to add the Supabase project URL and publishable key to <code>config.js</code> before players can sign in. Players should never need to enter these settings themselves.</p>
   </section>
   <section id="auth" class="card hidden"><h2>Sign in or create an account</h2><div class="row"><div><label for="email">Email</label><input id="email" type="email" autocomplete="email"></div><div><label for="password">Password</label><input id="password" type="password" autocomplete="current-password"></div></div><div class="actions"><button id="signin">Sign in</button><button id="signup" class="secondary">Create account</button></div><div id="authMessage" class="status" aria-live="polite"></div></section>
   <section id="lobby" class="card hidden"><div class="row"><div><h2>Classroom</h2><div id="identity" class="muted"></div></div><button id="signout" class="secondary">Sign out</button></div><div class="grid"><div><h3>Create a room (faculty)</h3><label for="roomName">Room name</label><input id="roomName" maxlength="60" value="Market Masters Pilot"><button id="createRoom" class="actions">Create room</button></div><div><h3>Join a room (student)</h3><label for="roomCode">Room code</label><input id="roomCode" maxlength="12" placeholder="12-character code"><button id="joinRoom" class="actions">Join room</button></div></div><div id="roomList" class="actions"></div><div id="lobbyMessage" class="status" aria-live="polite"></div></section>
@@ -48,8 +47,10 @@
     show('setup',false); show('auth',!user); show('lobby',!!user); show('room',false);
     if(user){$('identity').textContent=`Signed in as ${user.email}`; await loadRooms();}
   };
-  $('connect').onclick=async()=>{try{const url=$('url').value.trim(),key=$('key').value.trim();if(!url||!key)throw Error('Enter the Supabase URL and public key.');localStorage.setItem('mm-url',url);localStorage.setItem('mm-key',key);client=window.supabase.createClient(url,key);await enterConnected();}catch(e){alert(e.message)}};
-  $('url').value=localStorage.getItem('mm-url')||'';$('key').value=localStorage.getItem('mm-key')||'';
+  const projectConfig=window.MARKET_MASTERS_CONFIG||{};
+  if(!projectConfig.supabaseUrl||!projectConfig.publishableKey||projectConfig.publishableKey.includes('PASTE_')){show('setup',true);show('auth',false);show('lobby',false);show('room',false);return}
+  client=window.supabase.createClient(projectConfig.supabaseUrl,projectConfig.publishableKey);
+  enterConnected().catch(e=>msg('authMessage',e.message,'error'));
   $('signin').onclick=async()=>{try{const {error}=await client.auth.signInWithPassword({email:$('email').value,password:$('password').value});if(error)throw error;await enterConnected();}catch(e){msg('authMessage',e.message,'error')}};
   $('signup').onclick=async()=>{try{const {data,error}=await client.auth.signUp({email:$('email').value,password:$('password').value});if(error)throw error;if(!data.session){msg('authMessage','Account created. Check your email to confirm it, then sign in.','success');return}await enterConnected();}catch(e){msg('authMessage',e.message,'error')}};
   $('signout').onclick=async()=>{await client.auth.signOut();user=null;activeRoom=null;show('lobby',false);show('auth',true)};
