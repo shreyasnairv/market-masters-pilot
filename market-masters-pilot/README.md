@@ -1,16 +1,20 @@
 # Market Masters · Classroom Edition
 
-Market Masters is a classroom strategy simulation with a focused, editorial interface. It uses Supabase for Google sign-in, shared rooms, and game data. The project URL and public publishable key are already saved in `config.js`; players never enter these settings.
+Market Masters is a dark, responsive classroom strategy simulation. It uses Supabase for Google sign-in, shared rooms, and game data. The project URL and public publishable key are saved in `config.js`; players never enter these settings.
 
 ## Sign-in and roles
 
-The app offers Google sign-in only. After signing in, each person chooses **Faculty** or **Student**. Students join with a room code. Faculty enter a private six-digit PIN before the server will create a room. The PIN is checked in the database, and only a slow bcrypt hash is stored there. The server also limits each signed-in account to five incorrect PIN attempts in a 15-minute window.
+Google sign-in opens the Google account chooser. After signing in, players choose **Faculty** or **Student**. Students join with a room code. Faculty enter a private six-digit PIN before creating a room. The PIN is checked in the database, stored only as a bcrypt hash, and protected by a five-failure/15-minute per-account limit.
 
-## Change the existing faculty code to a six-digit PIN
+Only the allowlisted owner account gets the admin dashboard and recent classroom list. Admins can see all rooms, participation, published round reports, and rename rooms. The admin account is configured in `supabase/admin-portal-migration.sql`.
 
-The existing pilot database already has the app's tables. In the Supabase SQL Editor, open the updated `supabase/faculty-access-migration.sql` and run it. It updates the room-creation function to require a six-digit PIN and adds failed-attempt throttling. It does not change room data.
+## Supabase setup
 
-Choose a PIN that is not an obvious sequence or repeated digit. Run this query in the Supabase SQL Editor, replacing `REPLACE_WITH_YOUR_SIX_DIGIT_PIN` with your chosen six digits. Keep it private and share it only with instructors; never commit the real PIN to GitHub or put it in the browser app.
+For an existing pilot database:
+
+1. Apply `supabase/faculty-access-migration.sql` if the faculty PIN migration has not already been applied.
+2. Open `supabase/admin-portal-migration.sql`. Replace `your-google-email@example.com` with the owner's Google sign-in email, then run it in Supabase SQL Editor.
+3. Set or rotate the faculty PIN using this SQL, replacing the placeholder with the chosen six digits. Keep the PIN private and share it only with instructors.
 
 ```sql
 insert into mm_private.faculty_settings(singleton, faculty_code_hash)
@@ -19,24 +23,21 @@ on conflict (singleton) do update
 set faculty_code_hash = excluded.faculty_code_hash;
 ```
 
-To change the PIN later, run the same query with the new value.
+Never commit the real faculty PIN, a Supabase secret/service-role key, or the Google OAuth client secret. The Google OAuth secret stays in Supabase.
 
-## Publish the updated app
+## Publish the app
 
-The GitHub repository is `shreyasnairv/market-masters-pilot`. The Vercel project root is the inner `market-masters-pilot` folder.
+The GitHub repository is `shreyasnairv/market-masters-pilot`. Vercel uses the inner `market-masters-pilot` folder as its project root.
 
-1. Open the inner `market-masters-pilot` folder on GitHub.
-2. Choose **Add file → Upload files** and upload the updated `index.html` from this package. Leave `config.js` in place.
-3. Commit to `main` and wait for Vercel to finish the deployment.
-4. Open `https://market-masters-pilot.vercel.app`, sign out if already signed in, and confirm the page offers **Continue with Google** only.
-5. Sign in, choose **I’m faculty**, enter the private six-digit PIN, and create a test room. In another Google account, choose **I’m a student** and join using the room's 12-character code.
+1. Upload the updated `index.html` and `README.md` into that inner folder. Keep the existing `config.js` in place.
+2. Upload the updated SQL files into its `supabase` folder.
+3. Commit to `main` and wait for Vercel's deployment to show **Ready**.
+4. Open `https://market-masters-pilot.vercel.app`, sign out, and sign in with the intended Google account.
+5. Sign in as the owner to see the admin portal. Other accounts can choose Faculty to create a PIN-protected room or Student to join with a room code.
 
-## Database and security notes
+## Simulation notes
 
-- The faculty code is checked by a server-side database function, not by a browser-only check.
-- A six-digit PIN is convenient but has less entropy than a long password. Per-account throttling slows online guessing; share it only with instructors and rotate it if it is exposed.
-- Authenticated room members can read their room. Only faculty members can submit decisions, select events, and run rounds.
-- Decisions are checked for valid choices and a budget totaling exactly ₹50 lakh.
-- Round calculations run in the database, and each room can store only one result for each round.
-- This pilot has one shared team per room; it does not compare multiple teams in the same room.
-- The Google OAuth client secret stays in Supabase. Never put it or a Supabase secret/service-role key in the browser app.
+- Only faculty can submit the team's decisions, choose market events, and run rounds.
+- The database checks decisions and enforces a ₹50 lakh budget; each room can have one result per round.
+- The pilot supports one shared team per room.
+- The six-digit PIN is intended as a classroom gate, not as a high-security credential. Share it privately with instructors and rotate it if exposed.
