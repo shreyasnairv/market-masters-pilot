@@ -36,6 +36,22 @@ create table if not exists public.round_results (
   primary key (room_id,round_no)
 );
 
+-- Faculty access codes are stored only as a hash in a non-API schema.
+create schema if not exists mm_private;
+revoke all on schema mm_private from public, anon, authenticated;
+create table if not exists mm_private.faculty_settings (
+  singleton boolean primary key default true check (singleton),
+  faculty_code_hash text not null
+);
+alter table mm_private.faculty_settings enable row level security;
+create table if not exists mm_private.faculty_pin_attempts (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  failed_attempts integer not null default 0 check (failed_attempts between 0 and 5),
+  window_started_at timestamptz not null default now()
+);
+alter table mm_private.faculty_pin_attempts enable row level security;
+revoke all on all tables in schema mm_private from public, anon, authenticated;
+
 create or replace function public.mm_is_member(p_room uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
   select exists(select 1 from public.room_members m where m.room_id=p_room and m.user_id=(select auth.uid()))
@@ -58,12 +74,28 @@ create policy results_read_members on public.round_results for select to authent
 revoke all on public.rooms, public.room_members, public.team_decisions, public.round_results from anon, authenticated;
 grant select on public.rooms, public.room_members, public.team_decisions, public.round_results to authenticated;
 
-create or replace function public.mm_create_room(p_name text)
+drop function if exists public.mm_create_room(text);
+create or replace function public.mm_create_room(p_name text,p_faculty_code text)
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare v_user uuid := auth.uid(); v_room public.rooms; v_code text;
+declare v_user uuid := auth.uid(); v_room public.rooms; v_code text; v_expected text; v_failed integer; v_window timestamptz;
 begin
   if v_user is null then raise exception 'Sign in first.'; end if;
   if char_length(trim(coalesce(p_name,''))) not between 1 and 60 then raise exception 'Room name must be 1 to 60 characters.'; end if;
+  if p_faculty_code is null or p_faculty_code !~ '^[0-9]{6}$' then raise exception 'Enter a six-digit faculty PIN.'; end if;
+  select failed_attempts,window_started_at into v_failed,v_window from mm_private.faculty_pin_attempts where user_id=v_user;
+  if coalesce(v_failed,0)>=5 and v_window>now()-interval '15 minutes' then
+    return jsonb_build_object('error','Too many incorrect PIN attempts. Please wait 15 minutes and try again.');
+  end if;
+  select faculty_code_hash into v_expected from mm_private.faculty_settings where singleton=true;
+  if v_expected is null then raise exception 'Faculty access code is not configured. Ask the site administrator.'; end if;
+  if extensions.crypt(p_faculty_code,v_expected)<>v_expected then
+    insert into mm_private.faculty_pin_attempts(user_id,failed_attempts,window_started_at) values(v_user,1,now())
+    on conflict (user_id) do update set
+      failed_attempts=case when mm_private.faculty_pin_attempts.window_started_at<=now()-interval '15 minutes' then 1 else least(mm_private.faculty_pin_attempts.failed_attempts+1,5) end,
+      window_started_at=case when mm_private.faculty_pin_attempts.window_started_at<=now()-interval '15 minutes' then now() else mm_private.faculty_pin_attempts.window_started_at end;
+    return jsonb_build_object('error','That PIN is incorrect. Check it and try again.');
+  end if;
+  delete from mm_private.faculty_pin_attempts where user_id=v_user;
   loop
     v_code := upper(encode(extensions.gen_random_bytes(6),'hex'));
     exit when not exists(select 1 from public.rooms where join_code=v_code);
@@ -160,8 +192,8 @@ begin
   return v_result;
 end $$;
 
-revoke all on function public.mm_create_room(text), public.mm_join_room(text), public.mm_save_decision(uuid,jsonb,boolean), public.mm_set_event(uuid,text), public.mm_run_round(uuid) from public, anon;
-grant execute on function public.mm_create_room(text), public.mm_join_room(text), public.mm_save_decision(uuid,jsonb,boolean), public.mm_set_event(uuid,text), public.mm_run_round(uuid) to authenticated;
+revoke all on function public.mm_create_room(text,text), public.mm_join_room(text), public.mm_save_decision(uuid,jsonb,boolean), public.mm_set_event(uuid,text), public.mm_run_round(uuid) from public, anon;
+grant execute on function public.mm_create_room(text,text), public.mm_join_room(text), public.mm_save_decision(uuid,jsonb,boolean), public.mm_set_event(uuid,text), public.mm_run_round(uuid) to authenticated;
 
 -- Realtime is used for room, decision, and result changes. Add tables once per project.
 alter publication supabase_realtime add table public.rooms;
