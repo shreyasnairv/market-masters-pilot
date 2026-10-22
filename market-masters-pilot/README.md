@@ -1,43 +1,42 @@
-# Market Masters Multiplayer Pilot
+# Market Masters · Classroom Edition
 
-This static classroom pilot uses Supabase for sign-in, shared rooms, and game data. The project URL and public publishable key are configured once by the site owner in `config.js`; players do not enter them.
+Market Masters is a classroom strategy simulation with a focused, editorial interface. It uses Supabase for Google sign-in, shared rooms, and game data. The project URL and public publishable key are already saved in `config.js`; players never enter these settings.
 
-## Files
+## Sign-in and roles
 
-- `index.html` — static browser app for Vercel.
-- `config.js` — public Supabase URL and publishable key. Replace the placeholder before publishing.
-- `supabase/schema.sql` — database tables, row security, room functions, decision validation, and server-side round calculation.
+The app offers Google sign-in only. After signing in, each person chooses **Faculty** or **Student**. Students join with a room code. Faculty enter a private six-digit PIN before the server will create a room. The PIN is checked in the database, and only a slow bcrypt hash is stored there. The server also limits each signed-in account to five incorrect PIN attempts in a 15-minute window.
 
-## Supabase setup
+## Change the existing faculty code to a six-digit PIN
 
-The database schema has already been applied to the pilot project. The site owner should check that email/password sign-in and the app's Vercel URL are configured in Supabase Authentication. Keep email confirmation enabled if desired for the classroom.
+The existing pilot database already has the app's tables. In the Supabase SQL Editor, open the updated `supabase/faculty-access-migration.sql` and run it. It updates the room-creation function to require a six-digit PIN and adds failed-attempt throttling. It does not change room data.
 
-The URL is `https://shqnrwpnndrkunzanlwb.supabase.co`. In `config.js`, replace `PASTE_YOUR_SB_PUBLISHABLE_KEY_HERE` with the project's `sb_publishable_...` key. This key is intended for browser use and relies on the database's row-level security. Never put a secret or service-role key in this file.
+Choose a PIN that is not an obvious sequence or repeated digit. Run this query in the Supabase SQL Editor, replacing `REPLACE_WITH_YOUR_SIX_DIGIT_PIN` with your chosen six digits. Keep it private and share it only with instructors; never commit the real PIN to GitHub or put it in the browser app.
 
-## Update the existing Vercel deployment
+```sql
+insert into mm_private.faculty_settings(singleton, faculty_code_hash)
+values (true, extensions.crypt('REPLACE_WITH_YOUR_SIX_DIGIT_PIN', extensions.gen_salt('bf', 12)))
+on conflict (singleton) do update
+set faculty_code_hash = excluded.faculty_code_hash;
+```
 
-The deployed GitHub repository is `shreyasnairv/market-masters-pilot`, and the app files are in its inner `market-masters-pilot` folder, which is the Vercel project root.
+To change the PIN later, run the same query with the new value.
 
-1. Open that folder in the GitHub repository.
-2. Choose **Add file → Upload files** and upload the updated `index.html` and new `config.js` from this package. Keep the existing `supabase` folder and `README.md` in place.
-3. Commit the changes to `main`. Vercel should automatically create a new deployment from that commit.
-4. Open the existing Vercel link after the deployment finishes. It should go directly to sign-in or the room lobby; nobody should see Supabase URL/key fields.
+## Publish the updated app
 
-## Player flow and roles
+The GitHub repository is `shreyasnairv/market-masters-pilot`. The Vercel project root is the inner `market-masters-pilot` folder.
 
-1. Each person opens the same Vercel link and signs in or creates an account.
-2. The faculty member chooses **Create a room (faculty)**. The database assigns faculty permissions to the account that creates that room and shows a 12-character join code.
-3. Students choose **Join a room (student)** and enter that code. Joining an existing room gives them student permissions; selecting the faculty label cannot grant faculty privileges.
-4. Students edit and save the shared decision draft. The room's faculty member submits it, selects the market event, and runs each round.
+1. Open the inner `market-masters-pilot` folder on GitHub.
+2. Choose **Add file → Upload files** and upload the updated `index.html` from this package. Leave `config.js` in place.
+3. Commit to `main` and wait for Vercel to finish the deployment.
+4. Open `https://market-masters-pilot.vercel.app`, sign out if already signed in, and confirm the page offers **Continue with Google** only.
+5. Sign in, choose **I’m faculty**, enter the private six-digit PIN, and create a test room. In another Google account, choose **I’m a student** and join using the room's 12-character code.
 
-The pilot supports one shared team of up to five students and one faculty controller per room. A user can create their own room and act as its faculty controller, but must join another room with its code to participate there as a student.
+## Database and security notes
 
-## What the pilot enforces
-
-- Authenticated room membership is required to read room data.
-- The database checks that budgets total exactly ₹50 lakh and validates allowed decisions.
-- Only the room's faculty member can change the event, submit and lock a decision, or run a round.
-- Round calculations run in a database function; a room-and-round primary key prevents a second result from being stored for the same round.
-- Each room has one shared team and one result per round. This pilot does not compare multiple competing teams in the same room.
-
-The scoring calculation is an illustrative classroom model adapted from the supplied HTML. Because this pilot has one team per room, its market share is 100% by design; to compare teams, the data model and calculation need to be extended to support multiple teams competing inside one room. Treat scores as teaching prompts, not forecasts of real consumer behavior.
+- The faculty code is checked by a server-side database function, not by a browser-only check.
+- A six-digit PIN is convenient but has less entropy than a long password. Per-account throttling slows online guessing; share it only with instructors and rotate it if it is exposed.
+- Authenticated room members can read their room. Only faculty members can submit decisions, select events, and run rounds.
+- Decisions are checked for valid choices and a budget totaling exactly ₹50 lakh.
+- Round calculations run in the database, and each room can store only one result for each round.
+- This pilot has one shared team per room; it does not compare multiple teams in the same room.
+- The Google OAuth client secret stays in Supabase. Never put it or a Supabase secret/service-role key in the browser app.
