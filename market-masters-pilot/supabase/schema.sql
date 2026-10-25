@@ -175,8 +175,11 @@ begin
   if v_event='influencer' and v_d->>'channel'='influencer' then v_appeal:=v_appeal-least(12,(v_b->>'influencer')::numeric*.6); end if;
   if v_event='claims' and v_d->>'position'='health' then v_appeal:=v_appeal+case when (v_b->>'research')::numeric>=5 then 4 else -8 end; end if;
   v_appeal:=greatest(5,v_appeal);
-  v_units:=least(100000,300000*(case when v_event='viral' then .9 else 1 end));
+  -- Demand responds to market appeal, so better decisions can change sales volume.
+  -- Base demand is 30,000 units plus 900 units per appeal point, bounded for classroom balance.
+  v_units:=round((30000 + v_appeal*900)*(case when v_event='viral' then .9 else 1 end));
   if v_room.current_round=1 then v_units:=round(v_units*.78); end if;
+  v_units:=greatest(25000,least(140000,v_units));
   v_revenue:=v_units*v_price;
   v_profit:=v_revenue-v_units*40-5000000-10000000-case when v_event='cost' and v_d->>'channel'='retail' then v_units*3 else 0 end;
   v_roi:=((v_revenue-v_units*40-(case when v_event='cost' and v_d->>'channel'='retail' then v_units*3 else 0 end)-5000000)/5000000)*100;
@@ -186,7 +189,7 @@ begin
   v_eff:=greatest(0,least(15,(v_roi+50)/10));
   v_response:=case when v_event='none' then 7 when v_event='price' and v_d->>'response' in ('match','bundle') then 9 when (v_b->>'research')::numeric>=5 then 8 else 5 end;
   v_score:=round(v_profit_score+20+v_fit/100*20+v_eff+v_response+(v_d->>'presentation')::numeric);
-  v_result:=jsonb_build_object('round',v_room.current_round,'event',v_event,'units',v_units,'revenue',v_revenue,'profit',v_profit,'roi',round(v_roi,1),'marketShare',100,'awareness',v_awareness,'satisfaction',v_satisfaction,'fit',v_fit,'score',greatest(0,least(100,v_score)),'budget',5000000,'price',v_price);
+  v_result:=jsonb_build_object('round',v_room.current_round,'event',v_event,'units',v_units,'revenue',v_revenue,'profit',v_profit,'roi',round(v_roi,1),'marketAppeal',round(v_appeal,1),'awareness',v_awareness,'satisfaction',v_satisfaction,'fit',v_fit,'score',greatest(0,least(100,v_score)),'budget',5000000,'price',v_price);
   insert into public.round_results(room_id,round_no,result) values(p_room,v_room.current_round,v_result);
   if v_room.current_round=4 then update public.rooms set status='complete' where id=p_room; else update public.rooms set current_round=current_round+1 where id=p_room; end if;
   return v_result;
