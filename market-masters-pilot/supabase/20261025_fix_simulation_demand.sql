@@ -1,7 +1,6 @@
 -- Correct the Market Masters demand model.
--- Apply this migration to the existing Market Masters Supabase project.
--- Sales volume now responds to calculated market appeal instead of being fixed at the cap.
--- The single-team pilot reports market appeal rather than claiming 100% market share.
+-- Safe to run on an existing project: does not alter the realtime publication.
+-- Run this in the Market Masters Supabase project's SQL Editor.
 begin;
 
 create or replace function public.mm_run_round(p_room uuid)
@@ -51,31 +50,5 @@ end $$;
 
 revoke all on function public.mm_create_room(text,text), public.mm_join_room(text), public.mm_save_decision(uuid,jsonb,boolean), public.mm_set_event(uuid,text), public.mm_run_round(uuid) from public, anon;
 grant execute on function public.mm_create_room(text,text), public.mm_join_room(text), public.mm_save_decision(uuid,jsonb,boolean), public.mm_set_event(uuid,text), public.mm_run_round(uuid) to authenticated;
-
--- Realtime is used for room, decision, and result changes. Add tables once per project.
-alter publication supabase_realtime add table public.rooms;
-alter publication supabase_realtime add table public.team_decisions;
-alter publication supabase_realtime add table public.round_results;
-
-
--- Owner-only Market Masters admin portal.
--- Apply once to the existing project. The allowlisted Google account is the owner.
-begin;
-create schema if not exists mm_private;
-create table if not exists mm_private.admin_accounts (
-  email text primary key check (email = lower(trim(email))),
-  created_at timestamptz not null default now()
-);
-alter table mm_private.admin_accounts enable row level security;
-revoke all on mm_private.admin_accounts from public, anon, authenticated;
-insert into mm_private.admin_accounts(email) values ('your-google-email@example.com') on conflict (email) do nothing;
-
-create or replace function public.mm_is_admin()
-returns boolean language sql stable security definer set search_path = '' as $$
-  select exists (
-    select 1 from mm_private.admin_accounts a
-    where a.email = lower(coalesce(auth.jwt()->>'email',''))
-  );
-$$;
 
 commit;
